@@ -38,6 +38,12 @@ public partial class App : System.Windows.Application
         // 测试钩子：--crash-test 触发一次未处理异常，用于验证崩溃报告
         if (Array.Exists(argv, a => string.Equals(a, "--crash-test", StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("drawer crash test");
+        if (Array.Exists(argv, a => string.Equals(a, "--cleanup", StringComparison.OrdinalIgnoreCase)))
+        {
+            try { Cleanup.StopAllDrawers(); } catch { }
+            Shutdown();
+            return;
+        }
         if (Array.Exists(argv, a => string.Equals(a, "--quit", StringComparison.OrdinalIgnoreCase)))
         {
             try { using var q = EventWaitHandle.OpenExisting(QuitName); q.Set(); } catch { }

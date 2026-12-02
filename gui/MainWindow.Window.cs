@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -32,6 +32,22 @@ public partial class MainWindow
             };
             var menu = new System.Windows.Forms.ContextMenuStrip();
             menu.Items.Add("显示窗口", null, (_, _) => RestoreFromTray());
+            menu.Items.Add("释放内存（停止所有抽屉）", null, async (_, _) =>
+            {
+                if (!Cleanup.AnyDrawerRunning())
+                {
+                    MessageBox.Show("现在没有正在运行的抽屉。", "释放内存");
+                    return;
+                }
+                var ok = MessageBox.Show("停止所有抽屉并释放内存？", "释放内存",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                if (ok != MessageBoxResult.Yes) return;
+                var shutdown = await System.Threading.Tasks.Task.Run(() => Cleanup.StopAllDrawers());
+                Log("[内存] " + (shutdown ? "已停止所有抽屉并关闭 WSL" : "已停止所有抽屉；检测到其它 WSL 发行版，未关闭 WSL"));
+                MessageBox.Show(shutdown
+                    ? "已停止所有抽屉，WSL 内存已释放。"
+                    : "已停止所有抽屉。检测到其它 WSL 发行版（如 Docker），未关闭 WSL 虚拟机。", "释放内存");
+            });
             menu.Items.Add("退出（停止所有抽屉）", null, (_, _) => { _reallyExit = true; Close(); });
             _tray.ContextMenuStrip = menu;
             _tray.DoubleClick += (_, _) => RestoreFromTray();
@@ -134,7 +150,7 @@ public partial class MainWindow
         // 点 X 关闭：有抽屉在跑时先问要不要停掉并释放内存
         if (!_reallyExit)
         {
-            if (!AnyDrawerRunning())
+            if (!Cleanup.AnyDrawerRunning())
             {
                 _reallyExit = true;
             }
@@ -163,100 +179,6 @@ public partial class MainWindow
         try { _client?.Dispose(); } catch { }
 
         // 真正退出时：停掉所有正在运行的抽屉，并在没有其它发行版时关掉 WSL 虚拟机
-        StopAllDrawersOnExit();
-    }
-
-    private static void StopAllDrawersOnExit()
-    {
-        try
-        {
-            var names = DrawerNames();
-
-            foreach (var name in WslRunning())
-                if (names.Contains(name))
-                    RunWsl(6000, "--terminate", name);
-
-            // 只剩我们自己的抽屉时，直接关掉 WSL 虚拟机，释放 vmmemWSL
-            var left = WslRunning();
-            var onlyDrawers = left.All(n => names.Contains(n));
-            if (onlyDrawers) RunWsl(8000, "--shutdown");
-        }
-        catch { }
-    }
-
-    private static System.Collections.Generic.HashSet<string> DrawerNames()
-    {
-        var names = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            var reg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                ".boxrun", "boxes.json");
-            if (!File.Exists(reg)) return names;
-            using var doc = JsonDocument.Parse(File.ReadAllText(reg));
-            if (doc.RootElement.TryGetProperty("boxes", out var boxes))
-                foreach (var b in boxes.EnumerateArray())
-                    if (b.TryGetProperty("name", out var n) && n.GetString() is { } s)
-                        names.Add(s);
-        }
-        catch { }
-        return names;
-    }
-
-    private static bool AnyDrawerRunning()
-    {
-        var names = DrawerNames();
-        return names.Count > 0 && WslRunning().Any(names.Contains);
-    }
-
-    private static void RunWsl(int timeoutMs, params string[] args)
-    {
-        try
-        {
-            var psi = new ProcessStartInfo("wsl.exe")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = System.Text.Encoding.Unicode,
-                StandardErrorEncoding = System.Text.Encoding.Unicode
-            };
-            foreach (var a in args) psi.ArgumentList.Add(a);
-            using var p = Process.Start(psi);
-            if (p == null) return;
-            p.StandardOutput.ReadToEnd();
-            p.StandardError.ReadToEnd();
-            p.WaitForExit(timeoutMs);
-        }
-        catch { }
-    }
-
-    private static System.Collections.Generic.List<string> WslRunning()
-    {
-        var list = new System.Collections.Generic.List<string>();
-        try
-        {
-            var psi = new ProcessStartInfo("wsl.exe")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                StandardOutputEncoding = System.Text.Encoding.Unicode
-            };
-            psi.ArgumentList.Add("-l");
-            psi.ArgumentList.Add("--running");
-            psi.ArgumentList.Add("-q");
-            using var p = Process.Start(psi);
-            if (p == null) return list;
-            var text = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(5000);
-            foreach (var part in text.Split('\n'))
-            {
-                var s = part.Replace("\0", "").Trim();
-                if (s.Length > 0) list.Add(s);
-            }
-        }
-        catch { }
-        return list;
+        Cleanup.StopAllDrawers();
     }
 }
