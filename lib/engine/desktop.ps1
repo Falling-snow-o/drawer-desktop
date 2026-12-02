@@ -100,7 +100,7 @@ timeout 1800 apt-get install -y -qq --no-install-recommends -o Dpkg::Lock::Timeo
     Set-GuestFile -Distro $cfg.Name -Path '/etc/boxrun/desktop.res' -Content $rres
     # 中文界面：首次安装语言包 + CJK 字体
     $loc = Invoke-Wsl -WslArgs @('-d', $cfg.Name, '-u', 'root', '--', 'bash', '-c',
-        'grep -q "zh_CN" /etc/default/locale 2>/dev/null && [ -d /usr/lib/locale/zh_CN.UTF-8 ] && echo yes || echo no') -Quiet
+        'grep -q "zh_CN" /etc/default/locale 2>/dev/null && locale -a 2>/dev/null | grep -qi "zh_CN" && echo yes || echo no') -Quiet
     if (($loc.Out -join '') -notmatch 'yes') {
         Write-Step "安装中文语言包与字体（首次约 1-2 分钟）"
         $locScript = @'

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -55,6 +55,35 @@ public partial class MainWindow
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
 
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private class MemoryStatusEx
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+        public MemoryStatusEx() { dwLength = (uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(MemoryStatusEx)); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool GlobalMemoryStatusEx([In, Out] MemoryStatusEx lpBuffer);
+
+    private static double FreeMemoryGb()
+    {
+        try
+        {
+            var m = new MemoryStatusEx();
+            if (GlobalMemoryStatusEx(m)) return m.ullAvailPhys / 1024.0 / 1024.0 / 1024.0;
+        }
+        catch { }
+        return 99;
+    }
+
     private void TryAcrylic()
     {
         try
@@ -102,13 +131,28 @@ public partial class MainWindow
 
     private void OnClosing(object sender, System.ComponentModel.CancelEventArgs e)
     {
-        // 隐藏到托盘时不能释放引擎客户端，否则再打开会重建 daemon
+        // 点 X 关闭：有抽屉在跑时先问要不要停掉并释放内存
         if (!_reallyExit)
         {
-            e.Cancel = true;
-            Hide();
-            ShowInTaskbar = false;
-            return;
+            if (!AnyDrawerRunning())
+            {
+                _reallyExit = true;
+            }
+            else
+            {
+                var choice = MessageBox.Show(this,
+                    "关闭窗口会停止所有抽屉并释放内存。\n\n是：停止抽屉并退出\n否：最小化到托盘（抽屉继续运行）",
+                    "关闭 Drawer", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+                if (choice == MessageBoxResult.Cancel) { e.Cancel = true; return; }
+                if (choice == MessageBoxResult.No)
+                {
+                    e.Cancel = true;
+                    Hide();
+                    ShowInTaskbar = false;
+                    return;
+                }
+                _reallyExit = true;
+            }
         }
 
         if (_tray != null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
@@ -126,17 +170,7 @@ public partial class MainWindow
     {
         try
         {
-            var names = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var reg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                ".boxrun", "boxes.json");
-            if (File.Exists(reg))
-            {
-                using var doc = JsonDocument.Parse(File.ReadAllText(reg));
-                if (doc.RootElement.TryGetProperty("boxes", out var boxes))
-                    foreach (var b in boxes.EnumerateArray())
-                        if (b.TryGetProperty("name", out var n) && n.GetString() is { } s)
-                            names.Add(s);
-            }
+            var names = DrawerNames();
 
             foreach (var name in WslRunning())
                 if (names.Contains(name))
@@ -148,6 +182,30 @@ public partial class MainWindow
             if (onlyDrawers) RunWsl(8000, "--shutdown");
         }
         catch { }
+    }
+
+    private static System.Collections.Generic.HashSet<string> DrawerNames()
+    {
+        var names = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var reg = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                ".boxrun", "boxes.json");
+            if (!File.Exists(reg)) return names;
+            using var doc = JsonDocument.Parse(File.ReadAllText(reg));
+            if (doc.RootElement.TryGetProperty("boxes", out var boxes))
+                foreach (var b in boxes.EnumerateArray())
+                    if (b.TryGetProperty("name", out var n) && n.GetString() is { } s)
+                        names.Add(s);
+        }
+        catch { }
+        return names;
+    }
+
+    private static bool AnyDrawerRunning()
+    {
+        var names = DrawerNames();
+        return names.Count > 0 && WslRunning().Any(names.Contains);
     }
 
     private static void RunWsl(int timeoutMs, params string[] args)

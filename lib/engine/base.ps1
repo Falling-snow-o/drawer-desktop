@@ -32,7 +32,7 @@ function Assert-HostCapacity {
     Write-Dim ("本机内存 可用 {0} / {1} GB；运行中的抽屉 {2} 个" -f $freeGB, $totalGB, $running.Count)
 
     if ($freeGB -lt 2.0) {
-        Write-Bad ("可用内存只剩 {0} GB，再{1}可能把本机拖死" -f $freeGB, $What)
+        Write-Bad ("可用内存只剩 {0} GB，{1}可能把本机拖死" -f $freeGB, $What)
         Write-Dim '先停掉不用的抽屉（box.ps1 down <name>），确认要继续就加 -Force'
         return $false
     }

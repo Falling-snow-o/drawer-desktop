@@ -79,7 +79,19 @@ public partial class MainWindow
         var b = SelectedBox;
         if (b == null) return;
         var dir = _hasInfo && _info.TryGetProperty("dir", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
-        await RunActionAsync("desktop", b, "-y");
+        var free = FreeMemoryGb();
+        if (free < 2.0)
+        {
+            var ok = MessageBox.Show(this,
+                $"可用内存只剩 {free:0.0} GB，打开桌面可能让本机变卡。\n\n要先停掉别的抽屉，或仍然打开？",
+                "内存不足", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (ok != MessageBoxResult.Yes) return;
+            await RunActionAsync("desktop", b, "-y", "-Force");
+        }
+        else
+        {
+            await RunActionAsync("desktop", b, "-y");
+        }
         if (dir != null) _fixedDir = dir;   // 桌面开着时，剪贴板跟着这个抽屉
     }
 
